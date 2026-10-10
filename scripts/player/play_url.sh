@@ -19,7 +19,7 @@ WATCHER="$BASE_DIR/scripts/player/audio_waveform_source_watcher.py"
 URL="${1:-}"
 
 export HOME="/home/kxsbpi"
-export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export PATH="$HOME/.deno/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 mkdir -p "$STATE_DIR" "$LOG_DIR"
 
@@ -131,6 +131,7 @@ stop_waveform_monitor
 MPV_CMD=(
   /usr/bin/mpv
   --no-video
+  --term-osd=no
   --ao=alsa
   --audio-device=alsa/default
   --audio-format=float

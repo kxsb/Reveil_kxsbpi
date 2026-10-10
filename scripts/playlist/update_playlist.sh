@@ -2,7 +2,7 @@
 set -u
 
 export HOME="/home/kxsbpi"
-export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export PATH="$HOME/.deno/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 BASE="$HOME/reveil"
 
@@ -43,7 +43,7 @@ fi
 if "$YTDLP" \
   -f "bestaudio/best" \
   --yes-playlist \
-  --ignore-errors \
+  --abort-on-error \
   --no-overwrites \
   -o "$TMP_DIR/%(playlist_index)02d - %(title)s.%(ext)s" \
   "$PLAYLIST_URL"

@@ -67,6 +67,10 @@ from api_v1 import api_v1
 
 app.register_blueprint(api_v1)
 
+from playlist_admin_api import playlist_admin_bp
+app.register_blueprint(playlist_admin_bp)
+
+
 
 @app.route("/")
 def index():
