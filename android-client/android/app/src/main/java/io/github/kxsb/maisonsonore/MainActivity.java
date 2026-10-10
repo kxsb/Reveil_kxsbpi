@@ -7,6 +7,13 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
 
     @Override
+    public void onCreate(android.os.Bundle savedInstanceState) {
+        registerPlugin(MaisonSharePlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int keyCode = event.getKeyCode();
 

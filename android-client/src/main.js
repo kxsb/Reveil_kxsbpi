@@ -1,4 +1,6 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
 ﻿import './style.css'
+import { startHomeAudio } from './home_audio.js'
 
 import {
   apiRequest,
@@ -10,6 +12,7 @@ const app = document.querySelector('#app')
 
 let connected = false
 let playerPoll = null
+let stopHomeAudio = null
 
 const STATUS_LABELS = {
   stopped: 'Arrêté',
@@ -37,6 +40,11 @@ function clearPoll() {
   if (playerPoll) {
     clearInterval(playerPoll)
     playerPoll = null
+  }
+
+  if (stopHomeAudio) {
+    stopHomeAudio()
+    stopHomeAudio = null
   }
 }
 
@@ -131,12 +139,18 @@ function renderHome() {
 
       <section class="home-menu">
         <button class="home-card" data-route="alarm">
-          <div class="home-icon">⏰</div>
+          <div class="home-icon">
+            <span class="home-icon-symbol">⏰</span>
+            <canvas class="home-audio-wave" aria-hidden="true"></canvas>
+          </div>
           <div class="home-label">Réveil</div>
         </button>
 
         <button class="home-card" data-route="sleep">
-          <div class="home-icon">🌙</div>
+          <div class="home-icon">
+            <span class="home-icon-symbol">🌙</span>
+            <canvas class="home-audio-wave" aria-hidden="true"></canvas>
+          </div>
           <div class="home-label">Anti-veille</div>
         </button>
 
@@ -149,7 +163,10 @@ function renderHome() {
           class="home-card player-highlight"
           data-route="player"
         >
-          <div class="home-icon waveform-icon">〰</div>
+          <div class="home-icon waveform-icon">
+            <span class="home-icon-symbol">〰</span>
+            <canvas class="home-audio-wave" aria-hidden="true"></canvas>
+          </div>
           <div class="home-label">Lecteur</div>
         </button>
 
@@ -166,6 +183,7 @@ function renderHome() {
   `
 
   bindNavigation()
+  stopHomeAudio = startHomeAudio()
 }
 
 /* ================================================================
@@ -1424,6 +1442,17 @@ async function renderConfig() {
         ></div>
       </section>
 
+      <section class="section-menu">
+        <button
+          class="section-button"
+          data-route="config-playlists"
+        >
+          <span class="section-icon">♫</span>
+          <span>Playlists YouTube</span>
+          <span class="chevron">›</span>
+        </button>
+      </section>
+
       ${
         system
           ? `
@@ -1513,6 +1542,449 @@ async function renderConfig() {
     })
 }
 
+
+/* ================================================================
+   ANDROID_PLAYLIST_ADMIN_001
+   ================================================================ */
+
+async function renderPlaylistAdmin() {
+  loading('Playlists YouTube', 'config')
+
+  try {
+    const result = await api('GET', '/playlists/manage')
+    const playlists = result.playlists || []
+
+    app.innerHTML = `
+      <main class="app-shell">
+        ${header('Playlists YouTube', 'config')}
+
+        <section class="detail-card">
+          <div class="detail-eyebrow">Synchronisation</div>
+          <div class="playlist-admin-help">
+            Gérez les playlists du Raspberry Pi et leurs
+            préférences de mise à jour.
+            La synchronisation V2 est disponible pour toutes les playlists.
+          </div>
+        </section>
+
+        <section class="playlist-admin-list">
+          ${playlists.map(item => `
+            <div class="playlist-admin-card">
+              <div class="playlist-admin-top">
+                <div class="playlist-admin-info">
+                  <div class="playlist-name">
+                    ${esc(item.label)}
+                  </div>
+                  <div class="playlist-admin-meta">
+                    ${esc(item.id)} ·
+                    ${Number(item.local_count || 0)} morceaux locaux
+                  </div>
+                </div>
+
+                <button
+                  class="mini-button secondary"
+                  data-route="config-playlist:${encodeURIComponent(item.id)}"
+                >
+                  Modifier
+                </button>
+              </div>
+
+              <label class="toggle-row">
+                <span>
+                  Synchronisation auto
+                  <small class="playlist-admin-caption">
+                    Préférence enregistrée
+                  </small>
+                </span>
+                <input
+                  type="checkbox"
+                  data-auto-id="${esc(item.id)}"
+                  ${item.auto_sync ? 'checked' : ''}
+                >
+              </label>
+
+              <div class="playlist-sync-row">
+                
+                  <button
+                    type="button"
+                    class="mini-button"
+                    data-sync-id="${esc(item.id)}"
+                  >
+                    Synchroniser
+                  </button>
+
+                  <span
+                    class="playlist-sync-status"
+                    data-sync-status="${esc(item.id)}"
+                  >
+                    Chargement...
+                  </span>
+                
+              </div>
+            </div>
+          `).join('')}
+        </section>
+
+        <button
+          class="large-button playlist-admin-add"
+          data-route="config-playlist:new"
+        >
+          + Ajouter une playlist
+        </button>
+
+        <div
+          id="playlistAdminMessage"
+          class="connection-message"
+          role="status"
+        ></div>
+
+        <p class="playlist-admin-help">
+          Les mises à jour automatiques ont lieu chaque jour à 12 h si elles sont activées. Les playlists en cours de lecture ne sont pas remplacées.
+        </p>
+      </main>
+    `
+
+    bindNavigation()
+
+    document
+      .querySelectorAll('[data-auto-id]')
+      .forEach(checkbox => {
+        checkbox.addEventListener('change', async () => {
+          const item = playlists.find(
+            entry => entry.id === checkbox.dataset.autoId
+          )
+
+          if (!item) return
+
+          const enabled = checkbox.checked
+          const message =
+            document.querySelector('#playlistAdminMessage')
+
+          checkbox.disabled = true
+          message.textContent = 'Enregistrement…'
+
+          try {
+            await api(
+              'PUT',
+              `/playlists/manage/${encodeURIComponent(item.id)}`,
+              { auto_sync: enabled },
+            )
+
+            item.auto_sync = enabled
+            message.className = 'connection-message success'
+            message.textContent =
+              `Préférence enregistrée : ${item.label}`
+          } catch (error) {
+            checkbox.checked = !enabled
+            message.className = 'connection-message failure'
+            message.textContent = error.message
+          } finally {
+            checkbox.disabled = false
+          }
+        })
+      })
+
+
+    // ANDROID_PLAYLIST_REVEIL_004
+    // ANDROID_PLAYLIST_SYNC_003
+
+    const syncButtons = Array.from(
+      document.querySelectorAll('[data-sync-id]')
+    )
+
+    const currentScreen = () =>
+      window.location.hash === '#config-playlists' &&
+      syncButtons.every(button => button.isConnected)
+
+    const launching = new Set()
+
+    const syncLabel = id =>
+      document.querySelector(
+        `[data-sync-status="${id}"]`
+      )
+
+    const refreshSync = async () => {
+      if (!currentScreen()) return
+
+      await Promise.all(syncButtons.map(async button => {
+        const id = button.dataset.syncId
+        const label = syncLabel(id)
+
+        if (!label) return
+
+        try {
+          const state = await api(
+            'GET',
+            `/playlists/manage/${encodeURIComponent(id)}/sync/status`,
+          )
+
+          if (!currentScreen()) return
+
+          const names = {
+            idle: 'En attente',
+            running: 'En cours',
+            success: 'Termin\u00e9e',
+            error: 'Erreur',
+            legacy: 'Cron historique',
+          }
+
+          const status =
+            names[state.status] || state.status || 'Inconnu'
+
+          const detail = state.error || state.phase || ''
+
+          label.textContent = detail
+            ? `${status} - ${detail}`
+            : status
+
+          button.disabled =
+            launching.has(id) || state.status === 'running'
+
+        } catch (error) {
+          if (!currentScreen()) return
+
+          label.textContent =
+            `Statut indisponible : ${error.message}`
+
+          button.disabled = launching.has(id)
+        }
+      }))
+    }
+
+    for (const button of syncButtons) {
+      button.addEventListener('click', async () => {
+        const id = button.dataset.syncId
+        const label = syncLabel(id)
+
+        if (
+          !label ||
+          !currentScreen() ||
+          launching.has(id) ||
+          button.disabled
+        ) return
+
+        launching.add(id)
+        button.disabled = true
+        label.textContent = 'Lancement...'
+
+        try {
+          await api(
+            'POST',
+            `/playlists/manage/${encodeURIComponent(id)}/sync`,
+          )
+
+          if (currentScreen()) {
+            label.textContent = 'Synchronisation lancee'
+          }
+
+        } catch (error) {
+          if (currentScreen()) {
+            label.textContent = error.message
+          }
+
+        } finally {
+          launching.delete(id)
+
+          if (currentScreen()) {
+            setTimeout(refreshSync, 1000)
+          }
+        }
+      })
+    }
+
+    const pollSync = async () => {
+      if (!currentScreen()) return
+
+      await refreshSync()
+
+      if (currentScreen()) {
+        setTimeout(pollSync, 3000)
+      }
+    }
+
+    void pollSync()
+
+  } catch (error) {
+    app.innerHTML = `
+      <main class="app-shell">
+        ${header('Playlists YouTube', 'config')}
+        ${errorCard(error.message)}
+      </main>
+    `
+    bindNavigation()
+  }
+}
+
+async function renderPlaylistAdminForm(playlistId) {
+  const creating = playlistId === 'new'
+
+  loading(
+    creating ? 'Ajouter une playlist' : 'Modifier la playlist',
+    'config-playlists',
+  )
+
+  try {
+    let current = {
+      id: '',
+      label: '',
+      url: '',
+      auto_sync: false,
+    }
+
+    if (!creating) {
+      const result = await api('GET', '/playlists/manage')
+      const found = (result.playlists || [])
+        .find(item => item.id === playlistId)
+
+      if (!found) {
+        throw new Error('Playlist inconnue')
+      }
+
+      current = found
+    }
+
+    app.innerHTML = `
+      <main class="app-shell">
+        ${header(
+          creating ? 'Ajouter une playlist' : 'Modifier',
+          'config-playlists',
+        )}
+
+        <form id="playlistAdminForm" class="detail-card">
+          <div class="detail-eyebrow">
+            ${creating ? 'Nouvelle playlist' : esc(current.id)}
+          </div>
+
+          ${creating ? `
+            <label class="field-label" for="playlistEditId">
+              Identifiant
+            </label>
+            <input
+              id="playlistEditId"
+              class="text-input"
+              placeholder="ma_playlist"
+              required
+              maxlength="40"
+              pattern="[a-z0-9_-]{2,40}"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <div class="playlist-admin-caption">
+              Lettres minuscules, chiffres, tirets ou underscores.
+            </div>
+          ` : ''}
+
+          <label class="field-label" for="playlistEditLabel">
+            Nom affiché
+          </label>
+          <input
+            id="playlistEditLabel"
+            class="text-input"
+            value="${esc(current.label)}"
+            required
+            maxlength="100"
+          >
+
+          <label class="field-label" for="playlistEditUrl">
+            URL de la playlist YouTube
+          </label>
+          <input
+            id="playlistEditUrl"
+            class="text-input"
+            type="url"
+            value="${esc(current.url)}"
+            placeholder="https://www.youtube.com/playlist?list=..."
+            required
+            spellcheck="false"
+          >
+
+          <label class="toggle-row">
+            <span>
+              Synchronisation automatique
+              <small class="playlist-admin-caption">
+                Préférence pour le futur planificateur
+              </small>
+            </span>
+            <input
+              id="playlistEditAuto"
+              type="checkbox"
+              ${current.auto_sync ? 'checked' : ''}
+            >
+          </label>
+
+          <button
+            id="playlistEditSave"
+            type="submit"
+            class="large-button"
+          >
+            ${creating ? 'Créer la playlist' : 'Enregistrer'}
+          </button>
+
+          <div
+            id="playlistEditMessage"
+            class="connection-message"
+            role="status"
+          ></div>
+        </form>
+      </main>
+    `
+
+    bindNavigation()
+
+    document
+      .querySelector('#playlistAdminForm')
+      .addEventListener('submit', async event => {
+        event.preventDefault()
+
+        const button =
+          document.querySelector('#playlistEditSave')
+        const message =
+          document.querySelector('#playlistEditMessage')
+
+        const payload = {
+          label: document
+            .querySelector('#playlistEditLabel').value.trim(),
+          url: document
+            .querySelector('#playlistEditUrl').value.trim(),
+          auto_sync: document
+            .querySelector('#playlistEditAuto').checked,
+        }
+
+        if (creating) {
+          payload.id = document
+            .querySelector('#playlistEditId').value.trim()
+        }
+
+        button.disabled = true
+        message.textContent = 'Enregistrement…'
+
+        try {
+          await api(
+            creating ? 'POST' : 'PUT',
+            creating
+              ? '/playlists/manage'
+              : `/playlists/manage/${encodeURIComponent(playlistId)}`,
+            payload,
+          )
+
+          navigate('config-playlists')
+        } catch (error) {
+          message.className = 'connection-message failure'
+          message.textContent = error.message
+          button.disabled = false
+        }
+      })
+  } catch (error) {
+    app.innerHTML = `
+      <main class="app-shell">
+        ${header('Playlists YouTube', 'config-playlists')}
+        ${errorCard(error.message)}
+      </main>
+    `
+    bindNavigation()
+  }
+}
+
 /* ================================================================
    ROUTER
    ================================================================ */
@@ -1531,6 +2003,13 @@ async function renderRoute() {
       )
 
     await renderTracks(id)
+    return
+  }
+
+  if (route.startsWith('config-playlist:')) {
+    await renderPlaylistAdminForm(
+      decodeURIComponent(route.slice('config-playlist:'.length))
+    )
     return
   }
 
@@ -1563,6 +2042,10 @@ async function renderRoute() {
       await renderConfig()
       break
 
+    case 'config-playlists':
+      await renderPlaylistAdmin()
+      break
+
     default:
       renderHome()
   }
@@ -1575,6 +2058,109 @@ window.addEventListener(
 
 await checkConnection()
 await renderRoute()
+
+
+// ANDROID_SHARE_001
+// Reception du menu Partager Android.
+
+const MaisonShare = registerPlugin('MaisonShare')
+const handledShares = new Set()
+
+function extractSharedYouTubeUrl(text) {
+  const candidates =
+    String(text || '').match(/https?:\/\/[^\s<>"']+/gi) || []
+
+  for (const candidate of candidates) {
+    try {
+      const cleaned = candidate.replace(/[),.;!?]+$/, '')
+      const parsed = new URL(cleaned)
+
+      const host = parsed.hostname.toLowerCase()
+      const path = parsed.pathname
+
+      let videoId = null
+
+      if (host === 'youtu.be') {
+        videoId = path.split('/')[1]
+      } else if (
+        [
+          'youtube.com',
+          'www.youtube.com',
+          'm.youtube.com',
+          'music.youtube.com',
+        ].includes(host)
+      ) {
+        if (path === '/watch') {
+          videoId = parsed.searchParams.get('v')
+        } else {
+          const match = path.match(
+            /^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{11})(?:\/|$)/
+          )
+          if (match) videoId = match[1]
+        }
+      }
+
+      if (/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) {
+        return `https://www.youtube.com/watch?v=${videoId}`
+      }
+    } catch {
+      // Essayer le lien suivant.
+    }
+  }
+
+  return null
+}
+
+async function handleNativeYouTubeShare(payload) {
+  const id = String(payload?.id || '')
+
+  if (!id || handledShares.has(id)) return
+
+  handledShares.add(id)
+
+  const url = extractSharedYouTubeUrl(payload.text)
+
+  if (!url) {
+    window.alert(
+      'Aucun lien video YouTube reconnu dans le partage.'
+    )
+    return
+  }
+
+  try {
+    await api('POST', '/player/youtube', { url })
+    navigate('player')
+  } catch (error) {
+    window.alert(
+      'Envoi au Raspberry Pi impossible : ' +
+      (error?.message || String(error))
+    )
+  }
+}
+
+async function setupNativeYouTubeShare() {
+  if (!Capacitor.isNativePlatform()) return
+
+  try {
+    await MaisonShare.addListener(
+      'shareReceived',
+      data => {
+        void handleNativeYouTubeShare(data)
+      },
+    )
+
+    const pending = await MaisonShare.consumePendingShare()
+
+    if (pending?.text) {
+      void handleNativeYouTubeShare(pending)
+    }
+  } catch (error) {
+    console.error('MaisonShare indisponible', error)
+  }
+}
+
+void setupNativeYouTubeShare()
+
 
 
 /* ================================================================

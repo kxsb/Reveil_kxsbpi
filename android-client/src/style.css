@@ -961,3 +961,175 @@ button {
   font-size: 0.8rem;
   text-align: center;
 }
+
+
+/* ================================================================
+   HOME_AUDIO_V2_001 — waveform et LED de lecture
+   ================================================================ */
+
+.home-icon {
+  position: relative;
+  overflow: hidden;
+}
+
+.home-icon-symbol {
+  position: relative;
+  z-index: 2;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.home-audio-wave {
+  position: absolute;
+  inset: 9px;
+  width: calc(100% - 18px);
+  height: calc(100% - 18px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.home-card.is-playing .home-audio-wave {
+  opacity: .95;
+}
+
+.home-card.is-playing .home-icon-symbol {
+  opacity: .24;
+  transform: scale(.92);
+}
+
+.home-card.is-playing .home-icon {
+  background:
+    radial-gradient(
+      circle at center,
+      rgba(97, 211, 148, .18),
+      rgba(255, 255, 255, .06)
+    );
+  box-shadow: 0 0 22px rgba(97, 211, 148, .16);
+}
+
+.home-card.is-playing {
+  border-color: rgba(97, 211, 148, .26);
+}
+
+.home-card.is-playing .home-label::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 13px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: #61d394;
+  box-shadow: 0 0 14px rgba(97, 211, 148, .80);
+  animation: homeLedPulse 2s ease-in-out infinite;
+}
+
+@keyframes homeLedPulse {
+  0%, 100% { opacity: .78; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-card.is-playing .home-label::after {
+    animation: none;
+  }
+}
+
+
+/* ANDROID_PLAYLIST_ADMIN_001 */
+
+.playlist-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.playlist-admin-card {
+  padding: 18px;
+  border: 1px solid #30313d;
+  border-radius: 22px;
+  background: #20202c;
+}
+
+.playlist-admin-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.playlist-admin-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.playlist-admin-info .playlist-name {
+  margin-bottom: 6px;
+}
+
+.playlist-admin-meta,
+.playlist-admin-caption,
+.playlist-admin-help {
+  color: #9295a5;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.playlist-admin-caption {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.playlist-admin-card .toggle-row {
+  margin-top: 12px;
+  border-top: 1px solid #383946;
+}
+
+.playlist-admin-add {
+  margin-top: 18px;
+}
+
+#playlistAdminForm {
+  margin-top: 12px;
+}
+
+#playlistAdminForm .field-label:first-of-type {
+  margin-top: 16px;
+}
+
+#playlistAdminForm .playlist-admin-caption {
+  margin-top: 6px;
+}
+
+
+
+/* ANDROID_PLAYLIST_SYNC_002 */
+
+.playlist-sync-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #383946;
+}
+
+.playlist-sync-row .mini-button {
+  flex-shrink: 0;
+  padding: 10px 13px;
+}
+
+.playlist-sync-status {
+  min-width: 0;
+  color: #a0a3b3;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.playlist-sync-row button:disabled {
+  opacity: 0.5;
+}
+
