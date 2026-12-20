@@ -350,6 +350,20 @@ def api_player_waveform():
     return ok(read_waveform_state())
 
 
+# PLAYER_YOUTUBE001_A
+@api_v1.route("/youtube/search", methods=["GET"])
+def api_youtube_search():
+    from services.youtube_search_service import (
+        YouTubeSearchError,
+        search_youtube,
+    )
+
+    try:
+        return ok(search_youtube(request.args.get("q", "")))
+    except YouTubeSearchError as exc:
+        return error(exc.code, str(exc), exc.status)
+
+
 @api_v1.route("/player/youtube", methods=["POST"])
 def api_player_youtube():
     data = input_data()

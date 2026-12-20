@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 ﻿import './style.css'
 import { startHomeAudio } from './home_audio.js'
+import { renderYoutubeScreen } from './youtube_search.js'
 
 import {
   apiRequest,
@@ -1316,78 +1317,12 @@ async function renderTracks(playlistId) {
    YOUTUBE
    ================================================================ */
 
+// PLAYER_YOUTUBE001_C
 function renderYoutube() {
-  app.innerHTML = `
-    <main class="app-shell">
-      ${header('YouTube', 'player')}
-
-      <section class="detail-card">
-        <div class="detail-eyebrow">
-          Lecture directe
-        </div>
-
-        <label class="field-label" for="youtubeUrl">
-          Lien YouTube
-        </label>
-
-        <input
-          id="youtubeUrl"
-          class="text-input"
-          type="url"
-          placeholder="https://youtu.be/..."
-        >
-
-        <button
-          id="youtubePlay"
-          class="large-button"
-        >
-          Lire
-        </button>
-
-        <div
-          id="youtubeMessage"
-          class="connection-message"
-        ></div>
-      </section>
-    </main>
-  `
-
+  renderYoutubeScreen(app, header('YouTube', 'player'), api)
   bindNavigation()
-
-  document
-    .querySelector('#youtubePlay')
-    .addEventListener('click', async () => {
-      const url =
-        document.querySelector('#youtubeUrl')
-          .value
-          .trim()
-
-      const message =
-        document.querySelector('#youtubeMessage')
-
-      message.textContent = 'Lancement…'
-
-      try {
-        await api(
-          'POST',
-          '/player/youtube',
-          { url },
-        )
-
-        message.className =
-          'connection-message success'
-
-        message.textContent =
-          'Lecture YouTube lancée.'
-      } catch (error) {
-        message.className =
-          'connection-message failure'
-
-        message.textContent =
-          error.message
-      }
-    })
 }
+
 
 /* ================================================================
    CONFIG PI / SYSTEME

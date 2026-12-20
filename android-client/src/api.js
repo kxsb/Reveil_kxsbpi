@@ -28,7 +28,7 @@ export async function apiRequest(method, path, data = undefined) {
       Accept: 'application/json',
     },
     connectTimeout: 3000,
-    readTimeout: 5000,
+    readTimeout: path.startsWith('/youtube/search?') ? 18000 : 5000,
   }
 
   if (data !== undefined) {
