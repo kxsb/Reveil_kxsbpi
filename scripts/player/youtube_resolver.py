@@ -98,7 +98,7 @@ def request(video_id):
         return
     try:
         with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(5)
+            sock.settimeout(8)
             sock.connect(SOCKET)
             sock.sendall((video_id + "\n").encode("ascii"))
             with sock.makefile("rb") as stream:

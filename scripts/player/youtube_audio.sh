@@ -10,7 +10,7 @@ start_youtube_mpv() {
       --script="$dir/youtube_audio.lua" \
       '--script-opt=ytdl_hook-include=^www%.youtube%.com/' \
       '--script-opt=ytdl_hook-try_ytdl_first=no' "$URL" \
-      9>&- < <(timeout 6 python3 "$dir/youtube_resolver.py" request "$id" 9>&-) \
+      9>&- < <(timeout 9 python3 "$dir/youtube_resolver.py" request "$id" 9>&-) \
       >> "$LOG_FILE" 2>&1 &
   else
     "${MPV_CMD[@]}" "$URL" 9>&- >> "$LOG_FILE" 2>&1 &

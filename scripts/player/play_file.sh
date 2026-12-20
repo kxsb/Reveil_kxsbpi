@@ -150,6 +150,7 @@ stop_waveform_monitor
 
 MPV_CMD=(
   /usr/bin/mpv
+  --quiet
   --no-video
   --ao=alsa
   --audio-device=alsa/default

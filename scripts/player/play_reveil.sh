@@ -502,6 +502,7 @@ log "Volume de lancement : $START_VOLUME% fade=$ENABLE_FADE"
 
 MPV_CMD=(
   /usr/bin/mpv
+  --quiet
   --no-video
   --ao=alsa
   --audio-device=alsa/default
@@ -559,6 +560,7 @@ if ! kill -0 "$MPV_PID" 2>/dev/null; then
   if [ "$MODE" = "radio" ] && [ -n "$FALLBACK_URL" ]; then
     MPV_CMD=(
       /usr/bin/mpv
+      --quiet
       --no-video
       --ao=alsa
       --audio-device=alsa/default
