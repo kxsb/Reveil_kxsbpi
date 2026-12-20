@@ -19,7 +19,16 @@ class YouTubeSearchError(Exception):
         self.status = status
 
 
-def search_youtube(query):
+def search_youtube(query, offset=None):
+    # Old clients expect five videos. Android fetches batches of 20 raw entries.
+    legacy = offset is None
+    if not legacy and not re.fullmatch(r"[0-9]{1,3}", str(offset)):
+        raise YouTubeSearchError("invalid_offset", "Page invalide", 400)
+    start = int(offset or 0)
+    if start % 20 or start >= 200:
+        raise YouTubeSearchError("invalid_offset", "Page invalide", 400)
+    end = 10 if legacy else start + 21
+
     if not isinstance(query, str):
         query = ""
 
@@ -50,7 +59,8 @@ def search_youtube(query):
                     "--socket-timeout", "6",
                     "--retries", "0",
                     "--js-runtimes", f"deno:{DENO}",
-                    "--", f"ytsearch10:{query}",
+                    "--playlist-start", str(start + 1),
+                    "--", f"ytsearch{end}:{query}",
                 ],
                 capture_output=True,
                 text=True,
@@ -94,7 +104,7 @@ def search_youtube(query):
         results = []
         seen = set()
 
-        for item in entries:
+        for item in entries[:20]:
             if not isinstance(item, dict):
                 continue
 
@@ -136,13 +146,13 @@ def search_youtube(query):
                 ),
             })
 
-            if len(results) >= 5:
+            if legacy and len(results) >= 5:
                 break
 
-        return {
-            "query": query,
-            "results": results,
-        }
+        page = {"query": query, "results": results}
+        if not legacy:
+            page["next_offset"] = start + 20 if len(entries) > 20 and start < 180 else None
+        return page
 
     finally:
         SEARCH_SLOT.release()

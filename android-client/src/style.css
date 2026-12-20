@@ -1170,7 +1170,7 @@ button {
 .youtube-result {
   width: 100%;
   display: grid;
-  grid-template-columns: min(96px, 26vw) minmax(0, 1fr) 16px;
+  grid-template-columns: min(104px, 27vw) minmax(0, 1fr);
   gap: 10px;
   align-items: center;
   padding: 8px;
@@ -1239,3 +1239,69 @@ button {
   font-weight: 700;
   cursor: pointer;
 }
+
+.youtube-more:not([hidden]) {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  min-height: 46px;
+  border: 1px solid #444659;
+  border-radius: 14px;
+  background: #222431;
+  color: #e2e3ff;
+  font-weight: 650;
+}
+
+.youtube-screen .youtube-result:disabled { opacity: 1; }
+.youtube-result { transition: background .2s, border-color .2s; }
+.youtube-result[data-state="playing"] { border-color: #60c7ac; background: #172a2b; }
+.youtube-result[data-state="paused"],
+.youtube-result[data-state="loading"] { border-color: #9699ff; background: #25263c; }
+.youtube-badge { color: #b7baff; font-size: .73rem; font-weight: 700; }
+.youtube-badge:empty { display: none; }
+.youtube-result[data-state="playing"] .youtube-badge { color: #85dec6; }
+
+.youtube-control {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: white;
+  background: #080910b8;
+  box-shadow: inset 0 0 0 1px #ffffff42;
+  transition: transform .18s, background .18s;
+}
+.youtube-result:active .youtube-control { transform: scale(.85); }
+.youtube-control::before {
+  content: "";
+  margin-left: 3px;
+  border-block: 6px solid transparent;
+  border-left: 10px solid currentColor;
+}
+[data-state="playing"] .youtube-control { background: #85dec6; color: #132c2c; }
+[data-state="paused"] .youtube-control { background: #b7baff; color: #18192c; }
+[data-state="playing"] .youtube-control::before {
+  margin: 0;
+  height: 13px;
+  width: 4px;
+  box-sizing: content-box;
+  border: 0;
+  border-inline: 4px solid currentColor;
+}
+[data-state="loading"] .youtube-control::before {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  border: 2px solid #ffffff50;
+  border-top-color: white;
+  border-radius: 50%;
+  animation: youtube-spin .7s linear infinite;
+}
+@keyframes youtube-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .youtube-result, .youtube-control { transition: none; }
+  [data-state="loading"] .youtube-control::before { animation: none; }
+}
+.youtube-result[data-state="failed"] .youtube-badge { color: #ffabae; }

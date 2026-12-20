@@ -3,7 +3,7 @@ import math
 import socket
 
 from flask import Blueprint, jsonify, request
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from services.paths import (
     PLAY_SCRIPT,
@@ -138,6 +138,43 @@ def mpv_properties(names):
     return result
 
 
+def youtube_video_id(path):
+    if not path or not valid_youtube_url(path):
+        return None
+    url = urlparse(path)
+    if url.hostname == "youtu.be":
+        return url.path.strip("/").split("/")[0]
+    if url.path == "/watch":
+        return parse_qs(url.query).get("v", [None])[0]
+    if url.path.startswith(("/shorts/", "/live/", "/embed/")):
+        return url.path.split("/")[2]
+    return None
+
+
+def set_youtube_pause(video_id, paused):
+    # Keep one connection so a replacement MPV never receives this command.
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.8)
+            sock.connect(str(MPV_SOCKET_FILE))
+            with sock.makefile("rb") as stream:
+                def command(seq, args):
+                    payload = {"command": args, "request_id": seq}
+                    sock.sendall((json.dumps(payload) + "\n").encode())
+                    for line in stream:
+                        reply = json.loads(line)
+                        if reply.get("request_id") == seq:
+                            return reply.get("data") if reply.get("error") == "success" else None
+                    return None
+
+                if youtube_video_id(command(1, ["get_property", "path"])) != video_id:
+                    return False
+                command(2, ["set_property", "pause", paused])
+                return command(3, ["get_property", "pause"]) is paused
+    except (OSError, ValueError):
+        return False
+
+
 def player_runtime():
     if not is_mpv_running():
         return {
@@ -155,6 +192,7 @@ def player_runtime():
 
     props = mpv_properties([
         "pause",
+        "path",
         "media-title",
         "playlist-pos",
         "playlist-count",
@@ -180,6 +218,7 @@ def player_runtime():
         "running": True,
         "ready": ready,
         "paused": bool(props.get("pause")),
+        "youtube_id": youtube_video_id(props.get("path")),
         "media_title": props.get("media-title"),
         "playlist_position": playlist_position,
         "playlist_index": playlist_index,
@@ -359,9 +398,23 @@ def api_youtube_search():
     )
 
     try:
-        return ok(search_youtube(request.args.get("q", "")))
+        return ok(search_youtube(request.args.get("q", ""), request.args.get("offset")))
     except YouTubeSearchError as exc:
         return error(exc.code, str(exc), exc.status)
+
+
+@api_v1.route("/player/youtube/pause", methods=["POST"])
+def api_youtube_pause():
+    from services.youtube_search_service import VIDEO_ID
+
+    data = input_data()
+    video_id = data.get("id")
+    paused = data.get("paused")
+    if not isinstance(video_id, str) or not VIDEO_ID.fullmatch(video_id) or not isinstance(paused, bool):
+        return error("invalid_control", "Commande YouTube invalide", 400)
+    if not set_youtube_pause(video_id, paused):
+        return error("player_changed", "Ce morceau n’est plus disponible.", 409)
+    return ok({"paused": paused})
 
 
 @api_v1.route("/player/youtube", methods=["POST"])
