@@ -1,0 +1,18 @@
+[Unit]
+Description=Maison sonore - YouTube audio resolver
+After=network.target
+
+[Service]
+User=kxsbpi
+RuntimeDirectory=maison-sonore-youtube
+RuntimeDirectoryMode=0700
+ExecStart=/home/kxsbpi/.local/share/pipx/venvs/yt-dlp/bin/python /home/kxsbpi/reveil/scripts/player/youtube_resolver.py serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

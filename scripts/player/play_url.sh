@@ -139,11 +139,10 @@ MPV_CMD=(
   --volume=80
   --input-ipc-server="$SOCKET"
   --ytdl-format=bestaudio[ext=m4a]/bestaudio/best
-  "$URL"
 )
 
-"${MPV_CMD[@]}" >> "$LOG_FILE" 2>&1 &
-MPV_PID=$!
+source "$BASE_DIR/scripts/player/youtube_audio.sh" || exit 1
+start_youtube_mpv
 
 echo "$MPV_PID" > "$MPV_PID_FILE"
 log "mpv YouTube lancé PID=$MPV_PID"
