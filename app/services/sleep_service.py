@@ -116,14 +116,15 @@ def next_sleep_in_label(time_value):
 
 def sleep_status():
     data = read_sleep_config()
+    enabled = SLEEP_FILE.exists() and not SLEEP_FILE.with_suffix(".off").exists()
 
     return {
         "ok": True,
-        "sleep_time": data["time"],
+        "enabled": enabled, "sleep_time": data["time"],
         "sleep_source": data["source"],
         "fade_enabled": data["fade_enabled"],
         "duration": data["duration"],
         "duration_label": seconds_to_minutes_label(data["duration"]),
         "curve": data["curve"],
-        "time_until": next_sleep_in_label(data["time"]),
+        "time_until": next_sleep_in_label(data["time"]) if enabled else "OFF",
     }

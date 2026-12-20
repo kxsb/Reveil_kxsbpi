@@ -36,3 +36,7 @@ config/sleep.conf
 
 # Index loudness generes localement
 data/loudness_*.json
+
+# Local schedules and sleep switch
+config/alarms.json
+config/sleep.off

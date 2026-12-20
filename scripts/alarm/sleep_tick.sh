@@ -15,7 +15,7 @@ log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG_FILE"
 }
 
-if [ ! -f "$CONFIG_FILE" ]; then
+if [ -f "$BASE/config/sleep.off" ] || [ ! -f "$CONFIG_FILE" ]; then
   exit 0
 fi
 

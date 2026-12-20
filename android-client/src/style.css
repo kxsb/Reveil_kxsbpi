@@ -1253,13 +1253,13 @@ button {
 }
 
 .youtube-screen .youtube-result:disabled { opacity: 1; }
-.youtube-result { transition: background .2s, border-color .2s; }
-.youtube-result[data-state="playing"] { border-color: #60c7ac; background: #172a2b; }
-.youtube-result[data-state="paused"],
-.youtube-result[data-state="loading"] { border-color: #9699ff; background: #25263c; }
+:is(.youtube-result, .radio-result) { transition: background .2s, border-color .2s; }
+:is(.youtube-result, .radio-result)[data-state="playing"] { border-color: #60c7ac; background: #172a2b; }
+:is(.youtube-result, .radio-result)[data-state="paused"],
+:is(.youtube-result, .radio-result)[data-state="loading"] { border-color: #9699ff; background: #25263c; }
 .youtube-badge { color: #b7baff; font-size: .73rem; font-weight: 700; }
 .youtube-badge:empty { display: none; }
-.youtube-result[data-state="playing"] .youtube-badge { color: #85dec6; }
+:is(.youtube-result, .radio-result)[data-state="playing"] .youtube-badge { color: #85dec6; }
 
 .youtube-control {
   position: relative;
@@ -1273,7 +1273,7 @@ button {
   box-shadow: inset 0 0 0 1px #ffffff42;
   transition: transform .18s, background .18s;
 }
-.youtube-result:active .youtube-control { transform: scale(.85); }
+:is(.youtube-result, .radio-result):active .youtube-control { transform: scale(.85); }
 .youtube-control::before {
   content: "";
   margin-left: 3px;
@@ -1301,7 +1301,60 @@ button {
 }
 @keyframes youtube-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .youtube-result, .youtube-control { transition: none; }
+  :is(.youtube-result, .radio-result), .youtube-control { transition: none; }
   [data-state="loading"] .youtube-control::before { animation: none; }
 }
-.youtube-result[data-state="failed"] .youtube-badge { color: #ffabae; }
+:is(.youtube-result, .radio-result)[data-state="failed"] .youtube-badge { color: #ffabae; }
+
+
+.radio-result .media-list-main { display: grid; gap: 4px; }
+.radio-result .media-list-main { min-width: 0; padding-block: 10px; }
+.radio-result .radio-live { font-size: .81rem; color: #b7bacd; line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
+.radio-result .radio-live:empty { display: none; }
+.radio-result[data-state="playing"] .radio-live { color: #c1e9e1; }
+.radio-result:disabled { opacity: 1; cursor: wait; }
+
+.player-live-station { display: block; color: #85dec6; font-size: .82rem; letter-spacing: .03em; margin-bottom: 5px; }
+.player-live-title { display: block; overflow-wrap: anywhere; }
+.radio-result .radio-live:not(:empty) { display: block; white-space: normal; color: #d3d5e5; }
+
+/* ALARMS001 */
+.wake { color-scheme: dark; }
+.wake :where(#wakeBody) button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.wake-overview,.wake-row,.wake-tools,.wake-presets { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.wake-overview { padding:18px; border-radius:22px; background:linear-gradient(120deg,#223638,#1b242e); }
+.wake-overview strong { display:block; font-size:1.13rem; margin-top:5px; }
+.wake-overview small,.wake .detail-card>small { color:#8ddfc8; font-weight:700; }
+.wake .wake-switch { appearance:none; flex:none; margin:0; width:50px; height:30px; border-radius:20px; background:#494957; padding:4px; cursor:pointer; }
+.wake-switch::before { content:''; display:block; width:22px; height:22px; background:white; border-radius:50%; transition:transform .18s; }
+.wake .wake-switch:checked { background:#75d6bc; }
+.wake-switch:checked::before { transform:translateX(20px); background:#10352e; }
+.wake-tools { margin:16px 0; }
+.wake-tools button,.wake-presets button { min-height:44px; font-size:.92rem; color:#bdbfff; font-weight:680; }
+.wake button.wake-add,.wake button.wake-save { background:#b9bbff; color:#171832; border-radius:16px; padding:0 16px; font-weight:780; }
+.wake-row { padding:0 18px; margin-bottom:11px; background:#1b1c28; border-radius:22px; border:1px solid #30313d; }
+.wake-row.soon { border-color:#518b80; }
+.wake-row button { flex:1; min-width:0; display:grid; gap:4px; padding:16px 0; text-align:left; overflow-wrap:anywhere; }
+.wake-row strong { font-size:2.25rem; letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
+.wake-row span { font-size:.9rem; font-weight:650; }
+.wake-row small,.wake-note { color:#afb1c4; font-size:.84rem; line-height:1.45; }
+.wake-row.dim button { opacity:.62; }
+.wake .wake-edit { padding:18px 14px; }
+#wakeTime { display:block; width:100%; min-width:0; text-align:center; font-family:inherit; font-size:2.8rem; font-weight:700; color:#fff; background:#13141d; border:0; padding:10px; border-radius:16px; }
+.wake-tabs,.wake-days { display:grid; grid-template-columns:repeat(2,1fr); gap:5px; }
+.wake-days { margin-top:14px; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; }
+.wake-tabs button,.wake-days button { font-size:.88rem; background:#303144; min-height:44px; border-radius:13px; font-weight:680; padding:0; }
+.wake-days button { font-size:.79rem; }
+.wake button[aria-pressed=true] { background:#b9bbff; color:#18192c; }
+.wake-presets button { font-size:.79rem; padding:0; }
+.wake button.wake-remove,#wakeError { color:#ffa7ae; }
+#wakeError:not(:empty) { padding:12px 0; }
+#maxVol { width:100%; accent-color:#85dec6; }
+.wake .text-input { min-width:0; max-width:100%; }
+
+/* ALARMS002 */
+#wakeCountdown { margin-right:auto; padding:6px 10px 6px 0; min-width:0; background:none; color:#91dfca; text-align:left; }
+#wakeCountdown strong, #wakeCountdown small { display:block; font-variant-numeric:tabular-nums; }
+#wakeCountdown strong { font-weight:740; font-size:.94rem; line-height:1.35; }
+#wakeCountdown small:not(:empty) { margin-top:4px; color:#c6c6d6; font-size:.84rem; }
+.wake-overview small { font-variant-numeric:tabular-nums; }

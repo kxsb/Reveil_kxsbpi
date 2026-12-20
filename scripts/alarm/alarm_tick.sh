@@ -16,6 +16,11 @@ log() {
   echo "$(date '+%F %T') $*" >> "$LOG_FILE"
 }
 
+# The previous daily scheduler remains active until the first edit.
+if [ -e "$BASE/config/alarms.json" ]; then
+  (cd "$BASE/app" && python3 -m services.alarm_schedule) >> "$LOG_FILE" 2>&1 || log "ERREUR: vérification des réveils"
+else
+  (
 if [ ! -f "$CONFIG_FILE" ]; then
   log "ERREUR: config introuvable: $CONFIG_FILE"
   exit 1
@@ -82,6 +87,9 @@ fi
 
 if [ "$CURRENT_TIME" != "$TARGET_TIME" ]; then
   rm -f "$LOCK_FILE"
+fi
+
+  )
 fi
 
 # Anti-veille programmée : utilise le même tick que le réveil.

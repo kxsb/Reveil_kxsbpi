@@ -41,5 +41,12 @@
     "stream_url": "https://radiopulsar.ice.infomaniak.ch/radiopulsar-192.mp3",
     "fallback_url": "https://radiopulsar.ice.infomaniak.ch/radiopulsar-192.mp3",
     "meta_type": "icy"
+  },
+  "franceculture": {
+    "label": "France Culture",
+    "stream_url": "https://stream.radiofrance.fr/franceculture/franceculture_hifi.m3u8",
+    "fallback_url": "https://icecast.radiofrance.fr/franceculture-hifi.aac",
+    "meta_type": "radiofrance_livemeta",
+    "meta_station_id": 5
   }
 }

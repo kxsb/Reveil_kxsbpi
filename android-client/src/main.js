@@ -38,6 +38,7 @@ async function api(method, path, data) {
 }
 
 function clearPoll() {
+  wakeRefresh = null
   if (playerPoll) {
     clearInterval(playerPoll)
     playerPoll = null
@@ -131,7 +132,7 @@ function renderHome() {
   app.innerHTML = `
     <main class="app-shell home-screen">
       <div class="home-top">
-        <div></div>
+        <button id="wakeCountdown" data-route="alarm"><strong>Prochain réveil…</strong><small></small></button>
 
         <div class="lan-pill ${connected ? 'online' : 'offline'}">
           ${connected ? 'LAN' : 'OFF'}
@@ -185,6 +186,7 @@ function renderHome() {
 
   bindNavigation()
   stopHomeAudio = startHomeAudio()
+  homeCountdown()
 }
 
 /* ================================================================
@@ -263,354 +265,235 @@ function optionHtml(options, current) {
    REVEIL
    ================================================================ */
 
-async function renderAlarm() {
-  loading('Réveil')
+let wakeRefresh = null
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) wakeRefresh?.()
+})
 
+function wakeCountdown(model) {
+  if (!model.enabled || !model.next_id) return ''
+  const mins = model.remaining_minutes
+  if (!Number.isInteger(mins) || mins < 0) return ''
+  if (mins === 0) return 'Réveil maintenant'
+  if (mins < 60) return 'Prochain réveil dans ' + mins + ' min'
+  return 'Prochain réveil dans ' + Math.floor(mins/60) + ' h ' + String(mins%60).padStart(2,'0')
+}
+
+function homeCountdown() {
+  const box = document.querySelector('#wakeCountdown')
+  let pending = false
+  async function refresh() {
+    if (!box?.isConnected || document.hidden || pending) return
+    pending = true
+    try {
+      const model = await api('GET','/alarms')
+      if (!box.isConnected) return
+      const label = wakeCountdown(model)
+      box.querySelector('strong').textContent = label || model.next_alarm
+      box.querySelector('small').textContent = label ? model.next_alarm : ''
+    } catch {
+      if (box.isConnected) {
+        box.querySelector('strong').textContent = 'Planning indisponible'
+        box.querySelector('small').textContent = ''
+      }
+    } finally { pending = false }
+  }
+  wakeRefresh = refresh
+  playerPoll = setInterval(refresh,15000)
+  void refresh()
+}
+
+const weekNames = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche']
+
+function repeatLabel(a, model) {
+  const pattern = a.days.join('')
+  if (!pattern) {
+    if (!a.enabled) return 'Une seule fois'
+    return 'Une fois · ' + (a.date === model.today ? 'Aujourd’hui' : 'Demain')
+  }
+  if (pattern === '0123456') return 'Tous les jours'
+  if (pattern === '01234') return 'Du lundi au vendredi'
+  if (pattern === '56') return 'Week-end'
+  return a.days.map(i => a.days.length === 1 ? weekNames[i] : weekNames[i].slice(0,3)).join(' · ')
+}
+
+async function renderAlarm(page = '') {
+  loading('Réveils')
+  const loadingNode = app.firstElementChild
+  let model, sources
   try {
-    const alarm = await api('GET', '/alarm')
-    const sources = await loadSources(alarm.mode)
-
-    const settings = {
-      fade_enabled:
-        alarm.settings?.fade_enabled !== false,
-
-      initial_volume:
-        Number(alarm.settings?.initial_volume ?? 10),
-
-      max_volume:
-        Number(alarm.settings?.max_volume ?? 80),
-
-      fade_duration:
-        Number(alarm.settings?.fade_duration ?? 120),
-
-      fade_curve:
-        alarm.settings?.fade_curve || 'linear',
+    model = await api('GET', '/alarms')
+    sources = await loadSources()
+  } catch (e) {
+    if (loadingNode.isConnected) {
+      app.innerHTML = '<main class="app-shell">' + header('Réveils') + errorCard(e.message) + '</main>'
+      bindNavigation()
     }
+    return
+  }
+  if (!loadingNode.isConnected) return
+  const editing = page && page !== 'sound'
+  const alarm = model.alarms.find(a => a.id === page)
+  if (editing && page !== 'new' && !alarm) return navigate('alarm')
+  const title = page === 'sound' ? 'Son des réveils' : editing ? (alarm ? 'Modifier' : 'Nouveau réveil') : 'Réveils'
+  app.innerHTML = `<main class="app-shell wake">
+    ${header(title, page ? 'alarm' : 'home')}
+    <div id="wakeBody"></div>
+    <div role="alert" id="wakeError"></div>
+  </main>`
+  const root = app.firstElementChild
+  const $ = sel => root.querySelector(sel)
+  const body = $('#wakeBody')
+  const say = text => { $('#wakeError').textContent = text }
+  const toggle = (id, on, label) => `<input type="checkbox" class="wake-switch" role="switch"
+    aria-label="${esc(label)}" data-toggle="${esc(id)}" ${on ? 'checked' : ''}>`
+  let busy = false
+  async function commit(payload, sound = false) {
+    if (busy) return
+    busy = true
+    say('')
+    body.inert = true
+    try {
+      const updated = await api('PUT', sound ? '/alarms/sound' : '/alarms',
+        sound ? payload : { ...payload, revision:model.revision })
+      if (!root.isConnected) return
+      if (page) navigate('alarm')
+      else { model = updated; list() }
+    } catch (err) {
+      if (!root.isConnected) return
+      if (!page) list()
+      say(err.message)
+    } finally { body.inert = false; busy = false }
+  }
 
-    const active = (current, value) =>
-      String(current) === String(value)
-        ? 'active'
-        : ''
-
-    app.innerHTML = `
-      <main class="app-shell">
-        ${header('Réveil')}
-
-        <section class="detail-card">
-          <div class="detail-eyebrow">
-            Prochain réveil
-          </div>
-
-          <div class="big-status">
-            ${esc(alarm.next_alarm)}
-          </div>
-
-          <label
-            class="field-label"
-            for="alarmTime"
-          >
-            Heure
-          </label>
-
-          <input
-            id="alarmTime"
-            class="text-input time-input"
-            type="time"
-            value="${esc(alarm.time || '07:30')}"
-          >
-
-          <label
-            class="field-label"
-            for="alarmSource"
-          >
-            Source
-          </label>
-
-          <select
-            id="alarmSource"
-            class="text-input select-input"
-          >
-            ${optionHtml(sources, alarm.mode)}
-          </select>
-        </section>
-
-        <section class="detail-card alarm-advanced-card">
-          <div class="detail-eyebrow">
-            Montée progressive
-          </div>
-
-          <label class="toggle-row">
-            <span>
-              Fondu automatique
-              <small class="alarm-setting-caption">
-                Le volume manuel interrompt la courbe
-              </small>
-            </span>
-
-            <input
-              id="alarmFadeEnabled"
-              type="checkbox"
-              ${settings.fade_enabled ? 'checked' : ''}
-            >
-          </label>
-
-          <div id="alarmFadeOptions">
-            <label class="field-label">
-              Durée de montée
-            </label>
-
-            <div
-              class="alarm-choice-grid"
-              data-alarm-setting="fadeDuration"
-            >
-              <button
-                type="button"
-                class="alarm-choice ${active(settings.fade_duration, 60)}"
-                data-value="60"
-              >
-                1 min
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice ${active(settings.fade_duration, 120)}"
-                data-value="120"
-              >
-                2 min
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice ${active(settings.fade_duration, 300)}"
-                data-value="300"
-              >
-                5 min
-              </button>
-            </div>
-
-            <label class="field-label">
-              Volume de départ
-            </label>
-
-            <div
-              class="alarm-choice-grid"
-              data-alarm-setting="initialVolume"
-            >
-              <button
-                type="button"
-                class="alarm-choice ${active(settings.initial_volume, 10)}"
-                data-value="10"
-              >
-                10 %
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice ${active(settings.initial_volume, 20)}"
-                data-value="20"
-              >
-                20 %
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice ${active(settings.initial_volume, 30)}"
-                data-value="30"
-              >
-                30 %
-              </button>
-            </div>
-
-            <label class="field-label">
-              Courbe de montée
-            </label>
-
-            <div
-              class="alarm-curve-grid"
-              data-alarm-setting="fadeCurve"
-            >
-              <button
-                type="button"
-                class="alarm-choice alarm-curve-choice ${active(settings.fade_curve, 'linear')}"
-                data-value="linear"
-              >
-                <svg viewBox="0 0 100 60">
-                  <path d="M10 50 L90 10"></path>
-                </svg>
-                <span>Linéaire</span>
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice alarm-curve-choice ${active(settings.fade_curve, 'ease_in')}"
-                data-value="ease_in"
-              >
-                <svg viewBox="0 0 100 60">
-                  <path d="M10 50 C45 50 70 40 90 10"></path>
-                </svg>
-                <span>Départ doux</span>
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice alarm-curve-choice ${active(settings.fade_curve, 'ease_out')}"
-                data-value="ease_out"
-              >
-                <svg viewBox="0 0 100 60">
-                  <path d="M10 50 C25 20 55 10 90 10"></path>
-                </svg>
-                <span>Arrivée douce</span>
-              </button>
-
-              <button
-                type="button"
-                class="alarm-choice alarm-curve-choice ${active(settings.fade_curve, 'ease_in_out')}"
-                data-value="ease_in_out"
-              >
-                <svg viewBox="0 0 100 60">
-                  <path d="M10 50 C30 50 35 10 90 10"></path>
-                </svg>
-                <span>Progressive</span>
-              </button>
-            </div>
-
-            <div class="alarm-target-volume">
-              Volume cible : ${settings.max_volume} %
-            </div>
-          </div>
-        </section>
-
-        <button
-          id="saveAlarm"
-          class="large-button"
-        >
-          Enregistrer le réveil
-        </button>
-
-        <div
-          id="alarmMessage"
-          class="connection-message"
-        ></div>
-      </main>
-    `
-
-    bindNavigation()
-
-    const fadeCheckbox =
-      document.querySelector('#alarmFadeEnabled')
-
-    const fadeOptions =
-      document.querySelector('#alarmFadeOptions')
-
-    const updateFadeVisibility = () => {
-      fadeOptions.hidden = !fadeCheckbox.checked
-    }
-
-    updateFadeVisibility()
-
-    fadeCheckbox.addEventListener(
-      'change',
-      updateFadeVisibility,
-    )
-
-    document
-      .querySelectorAll('[data-alarm-setting]')
-      .forEach(group => {
-        group.addEventListener('click', event => {
-          const button =
-            event.target.closest(
-              'button[data-value]',
-            )
-
-          if (!button || !group.contains(button)) {
-            return
-          }
-
-          group
-            .querySelectorAll('button[data-value]')
-            .forEach(item => {
-              item.classList.remove('active')
-            })
-
-          button.classList.add('active')
-        })
-      })
-
-    const selectedValue = setting =>
-      document.querySelector(
-        `[data-alarm-setting="${setting}"] ` +
-        'button.active',
-      )?.dataset.value
-
-    document
-      .querySelector('#saveAlarm')
-      .addEventListener('click', async () => {
-        const message =
-          document.querySelector('#alarmMessage')
-
-        message.textContent = 'Enregistrement…'
-
-        try {
-          const result = await api(
-            'PUT',
-            '/alarm',
-            {
-              time:
-                document
-                  .querySelector('#alarmTime')
-                  .value,
-
-              mode:
-                document
-                  .querySelector('#alarmSource')
-                  .value,
-
-              settings: {
-                fade_enabled:
-                  fadeCheckbox.checked,
-
-                fade_duration:
-                  Number(
-                    selectedValue('fadeDuration')
-                    || 120,
-                  ),
-
-                initial_volume:
-                  Number(
-                    selectedValue('initialVolume')
-                    || 10,
-                  ),
-
-                fade_curve:
-                  selectedValue('fadeCurve')
-                  || 'linear',
-              },
-            },
-          )
-
-          message.className =
-            'connection-message success'
-
-          message.textContent =
-            `Enregistré · ${result.next_alarm}`
-
-        } catch (error) {
-          message.className =
-            'connection-message failure'
-
-          message.textContent = error.message
+  function list() {
+    const rows = [...model.alarms].sort((a,b) => a.time.localeCompare(b.time))
+    body.innerHTML = `
+      <section class="wake-overview">
+        <div><small>${esc(wakeCountdown(model) || 'Prochain réveil')}</small><strong>${esc(model.next_alarm)}</strong></div>
+        ${toggle('all',model.enabled,'Activer le planning des réveils')}
+      </section>
+      ${model.enabled ? '' : '<p class="wake-note">Aucune sonnerie tant que le planning est suspendu.</p>'}
+      <div class="wake-tools"><button data-route="alarm/sound">Son commun ›</button>
+        <button class="wake-add" data-route="alarm/new">＋ Ajouter</button></div>
+      ${rows.map(a => {
+        const name = sources.find(s=>s.value===a.mode)?.label || a.mode
+        return `<div class="wake-row ${model.next_id===a.id?'soon':''} ${a.enabled && model.enabled?'':'dim'}">
+          <button data-route="alarm/${esc(a.id)}">
+            <strong>${esc(a.time)}</strong>
+            <span>${esc(repeatLabel(a,model))}</span>
+            <small>${esc(name)}</small>
+          </button>
+          ${toggle(a.id,a.enabled,'Réveil de '+a.time+' · '+repeatLabel(a,model))}
+        </div>`
+      }).join('') || '<p class="wake-note">Ajoute ton premier réveil.</p>'}`
+    body.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>navigate(b.dataset.route))
+    body.querySelectorAll('[data-toggle]').forEach(b=>b.onchange=()=>{
+      const id=b.dataset.toggle
+      void commit({op:id==='all'?'master':'toggle',id,enabled:b.checked})
+    })
+  }
+  bindNavigation()
+  if (!page) {
+    list()
+    let offline = false
+    wakeRefresh = async () => {
+      if (!root.isConnected || busy || document.hidden) return
+      const previous = model
+      try {
+        const updated = await api('GET','/alarms')
+        if (root.isConnected && !busy && model === previous &&
+            (offline || updated.next_id !== model.next_id || updated.remaining_minutes !== model.remaining_minutes || updated.revision !== model.revision || updated.clock !== model.clock || updated.today !== model.today)) {
+          offline = false
+          model = updated
+          list()
         }
-      })
-
-  } catch (error) {
-    app.innerHTML = `
-      <main class="app-shell">
-        ${header('Réveil')}
-        ${errorCard(error.message)}
-      </main>
-    `
-
-    bindNavigation()
+      } catch { if (root.isConnected && !busy && model === previous) {
+        offline = true
+        $('.wake-overview small').textContent = 'Planning hors ligne'
+      } }
+    }
+    playerPoll = setInterval(wakeRefresh,15000)
+    return
+  }
+  const choose = (label,id,items,current) => `<label class="field-label" for="${id}">${label}</label>
+    <select class="text-input" id="${id}">${optionHtml(items.map(([value,label])=>({value:String(value),label})),String(current))}</select>`
+  if (page === 'sound') {
+    const s = model.settings
+    body.innerHTML = `<section class="detail-card">
+      <small>Pour tous les réveils</small>
+      <label class="toggle-row">Volume final <output id="vol"></output></label>
+      <input id="maxVol" type="range" min="1" max="100" aria-label="Volume final" value="${Number(s.max_volume)}">
+      <label class="toggle-row">Montée progressive ${toggle('fade',s.fade_enabled,'Montée progressive')}</label>
+      <div id="fadePanel">
+        ${choose('Volume de départ','initial',[[10,'10 %'],[20,'20 %'],[30,'30 %']],s.initial_volume)}
+        ${choose('Durée','duration',[[60,'1 min'],[120,'2 min'],[300,'5 min']],s.fade_duration)}
+        ${choose('Courbe','curve',[['linear','Linéaire'],['ease_in','Départ doux'],['ease_out','Fin douce'],['ease_in_out','Départ et fin doux']],s.fade_curve)}
+      </div>
+    </section><button class="large-button wake-save">Enregistrer</button>`
+    const fade = $('[data-toggle]')
+    const draw = () => {
+      $('#fadePanel').hidden = !fade.checked
+      $('#vol').textContent = $('#maxVol').value + ' %'
+    }
+    fade.onchange = $('#maxVol').oninput = draw
+    draw()
+    $('.wake-save').onclick = () => commit({fade_enabled:fade.checked, max_volume:+$('#maxVol').value,
+      initial_volume:+$('#initial').value, fade_duration:+$('#duration').value, fade_curve:$('#curve').value},true)
+    return
+  }
+  const a = alarm || {time:'07:30',enabled:true,days:[],mode:sources.find(s=>s.value==='random')?.value || sources[0]?.value}
+  const days = new Set(a.days)
+  let weekly = days.size>0
+  body.innerHTML = `<section class="detail-card wake-edit">
+    <input id="wakeTime" type="time" aria-label="Heure du réveil" value="${esc(a.time)}">
+    <label class="toggle-row">Activé ${toggle('enabled',a.enabled,'Activer ce réveil')}</label>
+    <div class="wake-tabs"><button id="once">Une fois</button><button id="weekly">Récurrent</button></div>
+    <p class="wake-note" id="onceNote"></p>
+    <div id="weekPanel">
+      <div class="wake-days">${weekNames.map((name,i)=>`<button data-day="${i}" aria-label="${name}">${name.slice(0,2)}</button>`).join('')}</div>
+      <div class="wake-presets"><button data-days="01234">Semaine</button><button data-days="56">Week-end</button><button data-days="0123456">Tous</button></div>
+    </div>
+    <label class="field-label" for="wakeSource">Source</label>
+    <select id="wakeSource" class="text-input">
+      ${sources.some(s=>s.value===a.mode)?'':'<option value="">Choisir une source</option>'}
+      ${optionHtml(sources,a.mode)}
+    </select>
+  </section>
+  ${model.enabled?'':'<p class="wake-note">Le planning général est suspendu.</p>'}
+  <button class="large-button wake-save">Enregistrer</button>
+  ${alarm?'<button class="large-button wake-remove">Supprimer ce réveil</button>':''}`
+  function draw() {
+    $('#once').setAttribute('aria-pressed',String(!weekly))
+    $('#weekly').setAttribute('aria-pressed',String(weekly))
+    $('#weekPanel').hidden = !weekly
+    $('#onceNote').hidden = weekly
+    $('#onceNote').textContent = !$('[data-toggle]').checked ? 'Se programmera à l’activation.' :
+      ($('#wakeTime').value > model.clock ? 'Aujourd’hui' : 'Demain') + ' · Se désactive après la sonnerie.'
+    body.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(days.has(+b.dataset.day))))
+  }
+  $('#once').onclick=()=>{weekly=false;draw()}
+  $('#weekly').onclick=()=>{weekly=true;draw()}
+  $('#wakeTime').oninput=$('[data-toggle]').onchange=draw
+  body.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{
+    const day=+b.dataset.day
+    if(days.has(day)) days.delete(day)
+    else days.add(day)
+    draw()
+  })
+  body.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{
+    days.clear()
+    for(const d of b.dataset.days) days.add(+d)
+    draw()
+  })
+  draw()
+  $('.wake-save').onclick=()=>{
+    if(weekly && !days.size) return say('Choisis au moins un jour.')
+    void commit({op:'save',id:a.id || null,enabled:$('[data-toggle]').checked,time:$('#wakeTime').value,
+      mode:$('#wakeSource').value,repeat:weekly?'weekly':'once',days:weekly?[...days]:[]})
+  }
+  if (alarm) $('.wake-remove').onclick=()=>{
+    if(window.confirm('Supprimer le réveil de '+a.time+' ?')) void commit({op:'delete',id:a.id})
   }
 }
 
@@ -737,6 +620,31 @@ async function renderSleep() {
     bindNavigation()
 
     let duration = sleep.duration
+    const status = document.querySelector('#sleepTime')
+      .closest('section').querySelector('.big-status')
+
+    status.insertAdjacentHTML('beforebegin',
+      '<label class="wake toggle-row">Programmation<input id="sleepOn" class="wake-switch" role="switch" type="checkbox"></label>')
+
+    const sw = document.querySelector('#sleepOn')
+    const save = document.querySelector('#saveSleep')
+
+    sw.checked = sleep.enabled
+
+    sw.onchange = async () => {
+      const wanted = sw.checked
+      sw.disabled = save.disabled = true
+
+      try {
+        const data = await api('PUT','/sleep',{enabled:wanted})
+        if(data.enabled !== wanted) throw Error('Etat non confirme')
+        status.textContent = data.time_until
+      } catch(e) {
+        sw.checked = !wanted
+        alert(e.message)
+      } finally { sw.disabled = save.disabled = false }
+    }
+
 
     document
       .querySelectorAll('[data-duration]')
@@ -786,6 +694,8 @@ async function renderSleep() {
             },
           )
 
+          sw.checked = result.enabled
+          status.textContent = result.time_until
           message.className =
             'connection-message success'
 
@@ -838,9 +748,14 @@ function playerMenu() {
   `
 }
 
+let playerRequest = 0
 async function refreshPlayer() {
+  const media = document.querySelector('#mediaTitle')
+  if (!media) return
+  const request = ++playerRequest
   try {
     const state = await api('GET', '/player/status')
+    if (!media.isConnected || request !== playerRequest) return
     connected = true
 
     const runtime = state.runtime || {}
@@ -855,13 +770,12 @@ async function refreshPlayer() {
       state.status ||
       '—'
 
-    document.querySelector('#mediaTitle').textContent =
-      runtime.media_title || 'Aucun média'
+    showPlayerMedia(media, state)
 
     const details = []
 
     if (
-      runtime.playlist_index != null &&
+      state.mode !== 'radio' && runtime.playlist_index != null &&
       runtime.playlist_count
     ) {
       details.push(
@@ -894,6 +808,8 @@ async function refreshPlayer() {
     document.querySelector('#playerProgress').style.width =
       `${progress}%`
   } catch {
+    if (!media.isConnected || request !== playerRequest) return
+    if (media.dataset.station) showPlayerMedia(media, {})
     const status =
       document.querySelector('#playerStatus')
 
@@ -1021,27 +937,221 @@ function renderPlayer() {
    RADIOS
    ================================================================ */
 
+function bindRadioControls(screen) {
+  const buttons = screen.querySelectorAll('[data-station]')
+  const feedback = screen.querySelector('#radioMessage')
+  let current = null
+  let pending = null
+  let failed = null
+  let timer
+  let revision = 0
+
+  function paint() {
+    for (const button of buttons) {
+      const id = button.dataset.station
+      const state = pending ? (pending.id === id ? 'loading' : 'idle')
+        : current?.id === id ? current.state : failed === id ? 'failed' : 'idle'
+      button.disabled = Boolean(pending)
+      if (button.dataset.state === state) continue
+      button.dataset.state = state
+      button.setAttribute('aria-busy', String(state === 'loading'))
+      const action = { loading: 'Chargement', playing: 'Mettre en pause',
+        paused: 'Reprendre', idle: 'Écouter', failed: 'Réessayer' }[state]
+      button.setAttribute('aria-label', action + ' — ' + button.querySelector('.radio-name').textContent)
+      button.querySelector('.youtube-badge').textContent = {
+        loading: 'Chargement…', playing: 'En lecture', paused: 'En pause',
+        failed: 'Réessayer', idle: '',
+      }[state]
+    }
+  }
+
+  async function readStation() {
+    const { mode, station_id, runtime } = await api('GET', '/player/status')
+    if (mode !== 'radio' || !station_id || !runtime?.running || runtime.youtube_id) return null
+    if (!runtime.paused && !Number.isFinite(runtime.position_seconds)) return null
+    return { id: station_id, state: runtime.paused ? 'paused' : 'playing' }
+  }
+
+  function schedule(ms) {
+    clearTimeout(timer)
+    if (screen.isConnected) timer = setTimeout(sync, ms)
+  }
+
+  async function sync() {
+    if (!screen.isConnected) return
+    if (document.hidden) return schedule(1200)
+    const version = revision
+    let station
+    try {
+      station = await readStation()
+    } catch {
+      station = undefined
+    }
+    if (!screen.isConnected || version !== revision) return
+    current = station ?? null
+    if (pending && current?.id === pending.id && current.state === pending.goal) {
+      pending = null
+      feedback.textContent = ''
+    }
+    if (pending && Date.now() >= pending.until) {
+      failed = pending.id === current?.id ? null : pending.id
+      pending = null
+      feedback.textContent = 'Commande non confirmée. Vérifie la lecture.'
+    }
+    if (!pending) {
+      if (current?.id === failed) {
+        failed = null
+        feedback.textContent = ''
+      }
+      if (station === undefined && !failed) feedback.textContent = 'État du lecteur indisponible.'
+      if (station !== undefined && feedback.textContent === 'État du lecteur indisponible.') feedback.textContent = ''
+    }
+    paint()
+    schedule(pending ? 300 : 1800)
+  }
+
+  for (const button of buttons) {
+    button.addEventListener('click', async () => {
+      if (pending || !screen.isConnected) return
+      const id = button.dataset.station
+      const toggle = current?.id === id
+      const goal = toggle && current.state === 'playing' ? 'paused' : 'playing'
+      revision++
+      clearTimeout(timer)
+      failed = null
+      feedback.textContent = ''
+      pending = { id, goal, until: Date.now() + 15000 }
+      paint()
+      try {
+        if (toggle) {
+          const fresh = await readStation()
+          if (!screen.isConnected) return
+          if (fresh?.id !== id) throw new Error('La source a changé. Réessaie.')
+          if (fresh.state !== goal) await api('POST', '/player/pause')
+        } else {
+          await api('POST', '/player/radio', { station_id: id })
+        }
+      } catch (error) {
+        pending = null
+        failed = toggle ? null : id
+        current = null
+        feedback.textContent = error.message || 'Radio indisponible.'
+        paint()
+      }
+      schedule(220)
+    })
+  }
+  schedule(0)
+}
+
+const liveStations = new Map([['nova', 'Radio Nova'], ['nova_la_nuit', 'Nova La Nuit'],
+  ['pulsar', 'Radio Pulsar'], ['tsf_jazz', 'TSF Jazz'], ['fip', 'FIP'], ['franceculture', 'France Culture'], ['nts_1', 'NTS 1'], ['nts_2', 'NTS 2']])
+const liveRequests = new Map()
+
+function liveText(value) {
+  return typeof value === 'string' && !/^[-–—\s]*$/.test(value) ? value.trim() : ''
+}
+
+async function fetchLive(id) {
+  try {
+    const data = await api('GET', '/radios/' + id + '/now')
+    const meta = data?.metadata
+    if (!meta || meta.ok === false || (data.station_id && data.station_id !== id)
+      || (meta.station_id && meta.station_id !== id)) return 'Direct indisponible'
+    const title = liveText(meta.title)
+    const artist = liveText(meta.artist)
+    if (!['franceculture', 'nts_1', 'nts_2'].includes(id)) return [artist, title].filter(Boolean).join(' — ') || 'Titre non communiqué'
+    return title ? 'Émission · ' + title : 'Émission non communiquée'
+  } catch {
+    return 'Direct indisponible'
+  }
+}
+
+function watchLive(node, id) {
+  if (node.dataset.liveStation === id) return
+  const token = Symbol()
+  node.liveToken = token
+  node.dataset.liveStation = id
+  node.textContent = 'Chargement du direct…'
+  const active = () => node.isConnected && node.liveToken === token
+  async function update() {
+    if (!active()) return
+    if (document.hidden) {
+      setTimeout(update, 1500)
+      return
+    }
+    let entry = liveRequests.get(id)
+    if (!entry || entry.expires <= Date.now()) {
+      entry = { expires: Date.now() + 15000, request: fetchLive(id) }
+      liveRequests.set(id, entry)
+    }
+    const text = await entry.request
+    if (!active()) return
+    if (node.textContent !== text) node.textContent = text
+    node.closest('button')?.setAttribute('aria-description', text)
+    setTimeout(update, Math.max(1000, entry.expires - Date.now() + 1000))
+  }
+  void update()
+}
+
+function bindRadioLive(screen) {
+  for (const button of screen.querySelectorAll('[data-station]')) {
+    const id = button.dataset.station
+    if (!liveStations.has(id)) continue
+    const delay = ['nova', 'nova_la_nuit', 'pulsar', 'tsf_jazz'].indexOf(id)
+    const start = () => {
+      if (button.isConnected !== false) watchLive(button.querySelector('.radio-live'), id)
+    }
+    if (delay < 0) start()
+    else setTimeout(start, 350 + delay * 500)
+  }
+}
+
+function showPlayerMedia(node, state) {
+  const runtime = state.runtime || {}
+  const id = state.station_id
+  if (state.mode === 'radio' && runtime.running && !runtime.youtube_id && liveStations.has(id)) {
+    if (node.dataset.station === id) return
+    node.dataset.station = id
+    const station = document.createElement('span')
+    station.className = 'player-live-station'
+    station.textContent = liveStations.get(id) + ' · En direct'
+    const title = document.createElement('span')
+    title.className = 'player-live-title'
+    title.setAttribute('aria-live', 'polite')
+    node.replaceChildren(station, title)
+    watchLive(title, id)
+  } else {
+    delete node.dataset.station
+    node.textContent = runtime.media_title || 'Aucun média'
+  }
+}
+
 async function renderRadios() {
   loading('Radios', 'player')
 
+  const page = app.firstElementChild
   try {
     const data = await api('GET', '/radios')
+    if (app.firstElementChild !== page) return
     const stations = data.stations || {}
 
     const cards = Object
       .entries(stations)
       .map(([id, station]) => `
         <button
-          class="media-list-item"
+          class="media-list-item radio-result"
           data-station="${esc(id)}"
         >
           <span class="media-list-icon">📻</span>
 
           <span class="media-list-main">
-            ${esc(station.label || id)}
+            <span class="radio-name">${esc(station.label || id)}</span>
+            <span class="radio-live">${liveStations.has(id) ? 'Chargement du direct…' : ''}</span>
+            <span class="youtube-badge"></span>
           </span>
 
-          <span class="play-glyph">▶</span>
+          <span class="youtube-control" aria-hidden="true"></span>
         </button>
       `)
       .join('')
@@ -1055,48 +1165,19 @@ async function renderRadios() {
         </section>
 
         <div
-          id="radioMessage"
-          class="connection-message"
+          id="radioMessage" role="status"
+          class="connection-message failure"
         ></div>
       </main>
     `
 
     bindNavigation()
 
-    document
-      .querySelectorAll('[data-station]')
-      .forEach(button => {
-        button.addEventListener('click', async () => {
-          const message =
-            document.querySelector('#radioMessage')
-
-          message.textContent = 'Lancement…'
-
-          try {
-            await api(
-              'POST',
-              '/player/radio',
-              {
-                station_id:
-                  button.dataset.station,
-              },
-            )
-
-            message.className =
-              'connection-message success'
-
-            message.textContent =
-              'Radio lancée.'
-          } catch (error) {
-            message.className =
-              'connection-message failure'
-
-            message.textContent =
-              error.message
-          }
-        })
-      })
+    const screen = app.querySelector(".app-shell")
+    bindRadioLive(screen)
+    bindRadioControls(screen)
   } catch (error) {
+    if (app.firstElementChild !== page) return
     app.innerHTML = `
       <main class="app-shell">
         ${header('Radios', 'player')}
@@ -1947,6 +2028,8 @@ async function renderRoute() {
     )
     return
   }
+
+  if (route.startsWith('alarm/')) return renderAlarm(route.slice(6))
 
   switch (route) {
     case 'alarm':

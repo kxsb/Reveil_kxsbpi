@@ -1,3 +1,4 @@
+from services import alarm_schedule as multi
 import re
 from datetime import datetime, timedelta
 
@@ -17,6 +18,9 @@ def _log(msg):
 
 
 def read_alarm():
+    if multi.FILE.exists():
+        t, mode = parse_alarm()
+        return (t + " " + mode.replace(":", " ")) if t else "non réglé"
     try:
         if not REVEIL_FILE.exists():
             return "non réglé"
@@ -80,6 +84,23 @@ def _normalize_alarm_source(mode):
     return "random", ""
 
 def write_alarm(time_value, mode):
+    with multi.locked():
+        if multi.FILE.exists():
+            # A single-alarm edit must not overwrite a weekly plan.
+            doc = multi.load()
+            if len(doc["alarms"]) != 1 or not doc["enabled"]:
+                return False
+            a = doc["alarms"][0]
+            if not a["enabled"] or a["days"] != multi.WEEK or not TIME_RE.fullmatch(time_value):
+                return False
+            kind, source = _normalize_alarm_source(mode)
+            a.update(time=time_value, mode=kind + (":" + source if source else ""))
+            multi.save(doc)
+            return True
+        return _write_daily(time_value, mode)
+
+
+def _write_daily(time_value, mode):
     if not TIME_RE.match(time_value):
         _log(f"Heure invalide refusée : {time_value}")
         return False
@@ -103,6 +124,10 @@ def write_alarm(time_value, mode):
     return True
 
 def parse_alarm():
+    if multi.FILE.exists():
+        state = multi.schedule()
+        a = next((a for a in state["alarms"] if a["id"] == state["next_id"]), None)
+        return (a["time"], a["mode"]) if a else ("", "random")
     raw = read_alarm()
     parts = raw.split()
 
@@ -134,6 +159,8 @@ def parse_alarm():
     return "", "random"
 
 def next_alarm_label():
+    if multi.FILE.exists():
+        return multi.schedule()["next_alarm"]
     alarm_time, _alarm_mode = parse_alarm()
 
     if not TIME_RE.match(alarm_time):

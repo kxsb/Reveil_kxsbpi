@@ -928,6 +928,17 @@ def api_sleep_get():
 
 @api_v1.route("/sleep", methods=["PUT"])
 def api_sleep_put():
+    from services.paths import SLEEP_FILE
+    flag = SLEEP_FILE.with_suffix(".off")
+    switch = input_data().get("enabled")
+    if type(switch) is bool:
+        if not switch:
+            flag.touch()
+        elif SLEEP_FILE.exists():
+            flag.unlink(missing_ok=True)
+        else:
+            return error("missing_sleep", "Enregistre une heure avant activation", 409)
+        return api_sleep_get()
     current = sleep_status()
     data = input_data()
 
@@ -991,3 +1002,37 @@ def api_system():
     data = dict(system_overview())
     data.pop("ok", None)
     return ok(data)
+
+
+# ALARMS001
+from services import alarm_schedule as multi_alarm
+
+
+@api_v1.route("/alarms", methods=["GET", "PUT"])
+def alarms_api():
+    try:
+        data = multi_alarm.schedule(input_data() if request.method == "PUT" else None, valid_source)
+        return ok(dict(data, settings=public_alarm_settings()))
+    except multi_alarm.Conflict as exc:
+        return error("alarm_conflict", str(exc), 409)
+    except ValueError as exc:
+        return error("invalid_schedule", str(exc), 400)
+    except OSError:
+        return error("alarm_storage", "Accès au planning impossible", 500)
+
+
+@api_v1.route("/alarms/sound", methods=["PUT"])
+def alarms_sound():
+    raw = input_data()
+    normalized, reason = normalize_alarm_settings(raw)
+    if reason:
+        return error("invalid_sound", reason, 400)
+    maximum = raw.get("max_volume")
+    if type(maximum) is not int or not 1 <= maximum <= 100:
+        return error("invalid_volume", "Volume entre 1 et 100 %", 400)
+    if normalized["ENABLE_FADE"] == "1" and int(normalized["INITIAL_VOLUME"]) > maximum:
+        return error("invalid_volume", "Le volume de départ dépasse le volume final", 400)
+    normalized["MAX_VOLUME"] = str(maximum)
+    with multi_alarm.locked():
+        write_settings(normalized)
+    return ok({"settings": public_alarm_settings()})
